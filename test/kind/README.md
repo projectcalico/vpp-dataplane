@@ -25,3 +25,10 @@ The following table represent the compatibility matrix between:
 | 1.24 |      |      |      |      |      |      |  X   | 0.15      |
 
 [Source](https://docs.tigera.io/calico/latest/getting-started/kubernetes/requirements#kubernetes-requirements)
+
+## Upgrading from Calico v3.32
+
+Roll out the updated Calico VPP agent on all nodes before upgrading Felix
+to Calico v3.33. The updated agent accepts host metadata from both releases.
+Once the agent rollout is ready, upgrade Calico. To roll back both components,
+roll back Calico to v3.32 first, then roll back the agent.

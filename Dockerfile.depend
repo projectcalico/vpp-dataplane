@@ -4,8 +4,8 @@
 #
 FROM ubuntu:24.04 AS dependencies
 
-ENV GOVERSION=1.26.1
-ENV GOLANGCILINT_VERSION=v2.11.4
+ENV GOVERSION=1.27.4
+ENV GOLANGCILINT_VERSION=v2.16.0
 ENV MARKDOWNLINT_VERSION=0.48.0
 
 ENV UNATTENDED=y
@@ -19,9 +19,18 @@ RUN apt-get update && \
 
 RUN wget -nv "https://dl.google.com/go/go${GOVERSION}.linux-amd64.tar.gz" -O "/tmp/go.tar.gz" && \
     tar -C /usr/local --strip-components=1 -xzf "/tmp/go.tar.gz" && \
-    rm -f "/tmp/go.tar.gz" && \
-    curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh \
-        | sh -s -- -b $(go env GOPATH)/bin ${GOLANGCILINT_VERSION}
+    rm -f "/tmp/go.tar.gz"
+
+RUN lint_version="${GOLANGCILINT_VERSION#v}" && \
+    lint_dir="golangci-lint-${lint_version}-linux-amd64" && \
+    lint_url="https://github.com/golangci/golangci-lint/releases/download/${GOLANGCILINT_VERSION}" && \
+    cd /tmp && \
+    curl -fsSLO "${lint_url}/${lint_dir}.tar.gz" && \
+    curl -fsSL "${lint_url}/golangci-lint-${lint_version}-checksums.txt" \
+        | awk -v archive="${lint_dir}.tar.gz" '$2 == archive' | sha256sum -c - && \
+    tar -xzf "${lint_dir}.tar.gz" "${lint_dir}/golangci-lint" && \
+    install "${lint_dir}/golangci-lint" /usr/local/bin/golangci-lint && \
+    rm -rf "${lint_dir}" "${lint_dir}.tar.gz"
 ENV PATH=$PATH:/root/go/bin/
 
 # Get modules used by the source code
