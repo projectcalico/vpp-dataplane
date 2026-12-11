@@ -95,9 +95,11 @@ func (w *LocalSIDWatcher) getSidFromPool(ipnet string) (newSidAddr ip_types.IP6A
 		IPv6Pools:   poolIPNet,
 		IntendedUse: "Tunnel",
 	})
-	if err != nil || newSids == nil {
-		w.log.Infof("SRv6Provider Error assigning ip LocalSid")
-		return newSidAddr, errors.Wrapf(err, "SRv6Provider Error assigning ip LocalSid")
+	if err != nil {
+		return newSidAddr, errors.Wrap(err, "assign SRv6 local SID")
+	}
+	if newSids == nil || len(newSids.IPs) == 0 {
+		return newSidAddr, errors.New("Calico IPAM returned no IPv6 address for the SRv6 local SID")
 	}
 
 	newSidAddr = types.ToVppIP6Address(newSids.IPs[0].IP)

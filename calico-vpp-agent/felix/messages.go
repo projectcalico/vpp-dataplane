@@ -23,15 +23,26 @@ import (
 	"net"
 
 	"github.com/projectcalico/calico/felix/proto"
+	"google.golang.org/protobuf/encoding/protowire"
 	pb "google.golang.org/protobuf/proto"
+)
+
+// Calico v3.32 used these envelope fields for host metadata. Calico v3.33
+// reserves them and uses fields 14 and 18 for the consolidated messages.
+const (
+	legacyHostMetadataV6Update   = 35
+	legacyHostMetadataV6Remove   = 36
+	legacyHostMetadataV4V6Update = 37
+	legacyHostMetadataV4V6Remove = 38
 )
 
 func (s *Server) MessageReader(conn net.Conn) <-chan interface{} {
 	ch := make(chan interface{})
 
 	go func() {
+		var legacyHostMetadata bool
 		for {
-			msg, err := s.RecvMessage(conn)
+			msg, err := s.recvMessage(conn, &legacyHostMetadata)
 			if err != nil {
 				if errors.Is(err, io.EOF) && msg == nil {
 					s.log.Debug("EOF on felix-dataplane.sock")
@@ -51,7 +62,7 @@ func (s *Server) MessageReader(conn net.Conn) <-chan interface{} {
 	return ch
 }
 
-func (s *Server) RecvMessage(conn net.Conn) (msg interface{}, err error) {
+func (s *Server) recvMessage(conn net.Conn, legacyHostMetadata *bool) (msg interface{}, err error) {
 	buf := make([]byte, 8)
 	_, err = io.ReadFull(conn, buf)
 	if err != nil {
@@ -100,13 +111,20 @@ func (s *Server) RecvMessage(conn net.Conn) (msg interface{}, err error) {
 	case *proto.ToDataplane_WorkloadEndpointRemove:
 		msg = payload.WorkloadEndpointRemove
 	case *proto.ToDataplane_HostMetadataUpdate:
-		msg = payload.HostMetadataUpdate
+		update := payload.HostMetadataUpdate
+		// Felix v3.33.1 emits any IPv4 address in this field in CIDR form,
+		// including addresses taken from the Node's InternalIP or ExternalIP.
+		if net.ParseIP(update.GetIpv4Addr()).To4() != nil && update.GetIpv6Addr() == "" &&
+			update.GetAsnumber() == "" && len(update.GetLabels()) == 0 {
+			*legacyHostMetadata = true
+		}
+		if !*legacyHostMetadata {
+			msg = update
+		}
 	case *proto.ToDataplane_HostMetadataRemove:
-		msg = payload.HostMetadataRemove
-	case *proto.ToDataplane_HostMetadataV4V6Update:
-		msg = payload.HostMetadataV4V6Update
-	case *proto.ToDataplane_HostMetadataV4V6Remove:
-		msg = payload.HostMetadataV4V6Remove
+		if !*legacyHostMetadata {
+			msg = payload.HostMetadataRemove
+		}
 	case *proto.ToDataplane_WireguardEndpointUpdate:
 		msg = payload.WireguardEndpointUpdate
 	case *proto.ToDataplane_WireguardEndpointRemove:
@@ -125,7 +143,12 @@ func (s *Server) RecvMessage(conn net.Conn) (msg interface{}, err error) {
 		msg = payload.NamespaceRemove
 	case *proto.ToDataplane_GlobalBgpConfigUpdate:
 		msg = payload.GlobalBgpConfigUpdate
-
+	case nil:
+		msg, err = decodeLegacyHostMetadata(envelope.ProtoReflect().GetUnknown(), legacyHostMetadata)
+		if err != nil {
+			s.log.Warnf("Skipping invalid legacy metadata from felix-dataplane.sock: %v", err)
+			return nil, nil
+		}
 	default:
 		s.log.WithField("payload", payload).Debug("Ignoring unknown message from felix")
 	}
@@ -133,6 +156,43 @@ func (s *Server) RecvMessage(conn net.Conn) (msg interface{}, err error) {
 	s.log.WithField("msg", msg).Debug("Received message from dataplane.")
 
 	return
+}
+
+func decodeLegacyHostMetadata(fields []byte, legacyHostMetadata *bool) (pb.Message, error) {
+	for len(fields) > 0 {
+		number, wireType, length := protowire.ConsumeField(fields)
+		if length < 0 {
+			return nil, protowire.ParseError(length)
+		}
+		field := fields[:length]
+		fields = fields[length:]
+		if wireType != protowire.BytesType {
+			continue
+		}
+		var msg pb.Message
+		switch number {
+		case legacyHostMetadataV6Update, legacyHostMetadataV6Remove:
+			*legacyHostMetadata = true
+			continue
+		case legacyHostMetadataV4V6Update:
+			msg = &proto.HostMetadataUpdate{}
+		case legacyHostMetadataV4V6Remove:
+			msg = &proto.HostMetadataRemove{}
+		default:
+			continue
+		}
+
+		// The legacy full metadata payloads have the same field layout as the
+		// current messages. Only the surrounding envelope fields changed.
+		_, _, tagLength := protowire.ConsumeTag(field)
+		data, _ := protowire.ConsumeBytes(field[tagLength:])
+		if err := pb.Unmarshal(data, msg); err != nil {
+			return nil, err
+		}
+		*legacyHostMetadata = true
+		return msg, nil
+	}
+	return nil, nil
 }
 
 func (s *Server) SendMessage(conn net.Conn, msg interface{}) (err error) {
