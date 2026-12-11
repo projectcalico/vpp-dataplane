@@ -27,6 +27,10 @@ make install
 
 cd ${VPP_DIR}
 
+# VPP's version header does not depend on the Git revision in CMake.
+rm -f build-root/build-vpp-native/vpp/CMakeFiles/vpp/app/version.h \
+	build-root/build-vpp_debug-native/vpp/CMakeFiles/vpp/app/version.h
+
 make build
 make build-release
 
