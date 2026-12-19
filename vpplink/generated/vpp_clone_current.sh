@@ -114,8 +114,8 @@ function git_clone_cd_and_reset ()
 
 # --------------- Things to cherry pick ---------------
 
-#
-BASE="${BASE:-"2ddeeeacbd43de97ff304689ea6de7b9f7cc8ecd"}"
+# VPP v26.10
+BASE="${BASE:-"4acb320269bc4f3533e35c80afedac38853b2f60"}"
 if [ "$VPP_DIR" = "" ]; then
        VPP_DIR="$1"
 fi
@@ -128,10 +128,15 @@ git_cherry_pick refs/changes/50/44350/3 # 44350: vnet: fix unicast NA handling i
 git_cherry_pick refs/changes/99/45099/2 # 45099: ip6-nd: add nd-proxy all dst | https://gerrit.fd.io/r/c/vpp/+/45099
 git_cherry_pick refs/changes/46/45046/4 # 45046: ip6-nd: add punt reason for neigh advs | https://gerrit.fd.io/r/c/vpp/+/45046
 
+# CNAT session fixes:
+git_cherry_pick refs/changes/71/48971/1 # cnat: skip output processing without a session | https://gerrit.fd.io/r/c/vpp/+/48971
+git_cherry_pick refs/changes/78/48978/1 # cnat: finish output processing on retransmission | https://gerrit.fd.io/r/c/vpp/+/48978
+
 # --------------- private patches/plugins ---------------
 # Patch files generated with 'git format-patch --zero-commit -o ./patches/ HEAD^^^^'
 git_apply_private 0001-cnat-WIP-no-k8s-maglev-from-pods.patch
 git_apply_private 0002-ip-neighbor-preserve-interface-LL-receive-DPO-for-se.patch
+
 # VPP Private plugins:
 copy_private_plugin ip_ttl_fixup
 copy_private_plugin pbl

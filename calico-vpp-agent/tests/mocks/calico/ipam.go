@@ -93,6 +93,10 @@ func (iis *IpamInterfaceStub) ReleaseIPs(ctx context.Context, ips ...ipam.Releas
 	panic("not implemented")
 }
 
+func (iis *IpamInterfaceStub) MoveIPToHandle(ctx context.Context, ip cnet.IP, opts ipam.MoveOptions) error {
+	panic("not implemented")
+}
+
 // GetAssignmentAttributes returns the attributes stored with the given IP address
 // upon assignment, as well as the handle used for assignment (if any).
 func (iis *IpamInterfaceStub) GetAssignmentAttributes(ctx context.Context, addr cnet.IP) (*model.AllocationAttribute, error) {
@@ -189,6 +193,10 @@ func (iis *IpamInterfaceStub) EnsureBlock(ctx context.Context, args ipam.BlockAr
 // UpgradeHost checks the resources related to the given node and, if it
 // finds any that are in older formats, upgrades them. It is idempotent.
 func (iis *IpamInterfaceStub) UpgradeHost(ctx context.Context, nodeName string) error {
+	panic("not implemented")
+}
+
+func (iis *IpamInterfaceStub) GarbageCollectColdIPs(ctx context.Context, config *ipam.IPAMConfig, kvp *model.KVPair) error {
 	panic("not implemented")
 }
 

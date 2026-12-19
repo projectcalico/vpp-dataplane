@@ -92,6 +92,13 @@ func main() {
 	)
 	Go(healthServer.ServeHealth)
 
+	// Calico validates the external dataplane executable during node startup.
+	// Install it before waiting for the VPP manager, which updates the Calico node.
+	err = felix.InstallFelixPlugin()
+	if err != nil {
+		log.Fatalf("could not install felix plugin: %s", err)
+	}
+
 	/**
 	 * Connect to VPP & wait for it to be up
 	 */
@@ -168,10 +175,6 @@ func main() {
 	felixServer, err := felix.NewFelixServer(vpp, statsClient, log.WithFields(logrus.Fields{"component": "felix"}))
 	if err != nil {
 		log.Fatalf("Failed to create felix server %s", err)
-	}
-	err = felix.InstallFelixPlugin()
-	if err != nil {
-		log.Fatalf("could not install felix plugin: %s", err)
 	}
 	connectivityServer := connectivity.NewConnectivityServer(vpp, felixServer, clientv3, log.WithFields(logrus.Fields{"subcomponent": "connectivity"}))
 	cniServer := cni.NewCNIServer(vpp, felixServer, statsConn, log.WithFields(logrus.Fields{"component": "cni"}))

@@ -22,8 +22,10 @@ cat /proc/sys/vm/nr_hugepages
 go version
 fi
 
-if [[ $(${KIND} get clusters | grep -E '^'"${CLUSTER_NAME}"'$') == "${CLUSTER_NAME}" ]]; then
-	echo "Cluster kind already exists"
+clusters=$(${KIND} get clusters)
+if grep -Fxq -- "${CLUSTER_NAME}" <<< "$clusters"; then
+	echo "kind cluster ${CLUSTER_NAME} already exists"
+	${KIND} export kubeconfig --name "${CLUSTER_NAME}"
 	exit 0
 fi
 
@@ -39,12 +41,6 @@ config=$(cat <<EOF
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 name: ${CLUSTER_NAME}
-containerdConfigPatches:
-- |-
-  [plugins."io.containerd.grpc.v1.cri".registry.mirrors."localhost:${KIND_REGISTRY_PORT}"]
-    endpoint = ["http://${KIND_REGISTRY_NAME}:5000"]
-  [plugins."io.containerd.grpc.v1.cri".registry.mirrors."docker.io"]
-    endpoint = ["http://${KIND_REGISTRY_NAME}:5000"]
 EOF
 )
 
@@ -128,9 +124,26 @@ if [ "$(docker inspect -f='{{json .NetworkSettings.Networks.kind}}' "${KIND_REGI
   docker network connect "kind" "${KIND_REGISTRY_NAME}"
 fi
 
+# Configure the local registry and Docker Hub mirror using containerd's registry
+# configuration directory. The node's localhost points to the node container.
+for node in $(${KIND} get nodes --name "${CLUSTER_NAME}"); do
+  registry_dir="/etc/containerd/certs.d/localhost:${KIND_REGISTRY_PORT}"
+  mirror_dir="/etc/containerd/certs.d/docker.io"
+  docker exec "${node}" mkdir -p "${registry_dir}" "${mirror_dir}"
+  cat <<EOF | docker exec -i "${node}" cp /dev/stdin "${registry_dir}/hosts.toml"
+[host."http://${KIND_REGISTRY_NAME}:5000"]
+EOF
+  cat <<EOF | docker exec -i "${node}" cp /dev/stdin "${mirror_dir}/hosts.toml"
+server = "https://registry-1.docker.io"
+
+[host."http://${KIND_REGISTRY_NAME}:5000"]
+  capabilities = ["pull", "resolve"]
+EOF
+done
+
 # Document the local registry
 # https://github.com/kubernetes/enhancements/tree/master/keps/sig-cluster-lifecycle/generic/1755-communicating-a-local-registry
-cat <<EOF | kubectl apply -f -
+cat <<EOF | kubectl --context "kind-${CLUSTER_NAME}" apply -f -
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -144,5 +157,5 @@ EOF
 
 
 if [ "${NO_TAINT}" == "true" ]; then
-kubectl taint nodes --all node-role.kubernetes.io/control-plane- || true
+kubectl --context "kind-${CLUSTER_NAME}" taint nodes --all node-role.kubernetes.io/control-plane- || true
 fi

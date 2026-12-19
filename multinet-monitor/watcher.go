@@ -30,12 +30,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/scheme"
 )
 
 var log *logrus.Logger
@@ -53,12 +51,10 @@ func main() {
 	currentSvcList = make(map[string]*v1.Service)
 	currentNadMap = make(map[string]string)
 	currentEpSliceList = make(map[string]*discoveryv1.EndpointSlice)
-	GroupVersion := schema.GroupVersion{Group: "", Version: "v1"}
-	SchemeBuilder := &scheme.Builder{GroupVersion: GroupVersion}
-	AddToScheme := SchemeBuilder.AddToScheme
-	SchemeBuilder.Register(&v1.ServiceList{}, &v1.PodList{}, &v1.Pod{}, &v1.Service{}, &discoveryv1.EndpointSlice{})
 
-	k8sClient, err := watchers.NewK8SClient(10*time.Second, []func(s *runtime.Scheme) error{AddToScheme, nadv1.AddToScheme})
+	k8sClient, err := watchers.NewK8SClient(10*time.Second, []func(*runtime.Scheme) error{
+		v1.AddToScheme, discoveryv1.AddToScheme, nadv1.AddToScheme,
+	})
 	if err != nil {
 		log.Errorf("failed instantiating kubernetes client: %v", err)
 	}
