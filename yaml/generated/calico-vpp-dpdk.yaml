@@ -130,6 +130,13 @@ rules:
   - projectcalico.org
   - crd.projectcalico.org
   resources:
+  - ipreservations
+  verbs:
+  - list
+- apiGroups:
+  - projectcalico.org
+  - crd.projectcalico.org
+  resources:
   - blockaffinities
   verbs:
   - watch

@@ -1,6 +1,7 @@
 package felix
 
 import (
+	"encoding/binary"
 	"fmt"
 	"net"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	. "github.com/onsi/ginkgo"
+	. "github.com/onsi/ginkgo/extensions/table"
 	. "github.com/onsi/gomega"
 	felixConfig "github.com/projectcalico/calico/felix/config"
 	"github.com/projectcalico/calico/felix/proto"
@@ -17,6 +19,8 @@ import (
 	"github.com/projectcalico/vpp-dataplane/v3/vpplink"
 
 	"github.com/sirupsen/logrus"
+	"google.golang.org/protobuf/encoding/protowire"
+	pb "google.golang.org/protobuf/proto"
 )
 
 // Names of integration tests arguments
@@ -37,6 +41,14 @@ func TestFelixIntegration(t *testing.T) {
 	// integrate gomega and ginkgo -> register all Felix integration tests
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Felix Integration Suite")
+}
+
+func hostMetadataFrame(field protowire.Number, msg pb.Message) []byte {
+	payload, err := pb.Marshal(msg)
+	Expect(err).ToNot(HaveOccurred())
+	envelope := protowire.AppendTag(nil, field, protowire.BytesType)
+	envelope = protowire.AppendBytes(envelope, payload)
+	return append(binary.LittleEndian.AppendUint64(nil, uint64(len(envelope))), envelope...)
 }
 
 var _ = BeforeSuite(func() {
@@ -308,6 +320,47 @@ var _ = Describe("Felix functionality", func() {
 				Expect(felixServer.ippoolmap["ipampool"]).To(BeNil())
 				expectCnatSnatContain(vpp, []string{}, []string{"3.4.0.0/16"})
 			})
+
+			It("should exclude only workload and tunnel pools from SNAT", func() {
+				Expect(vpp.CnatSetSnatAddresses(ipv4, ipv6)).To(Succeed())
+				felixServer.snatAddressSet = true
+				poolEvents := make(chan common.CalicoVppEvent, common.ChanSize)
+				common.RegisterHandler(poolEvents, "pool routes").ExpectEvents(common.IpamConfChanged)
+				var event common.CalicoVppEvent
+
+				const cidr = "10.30.0.0/24"
+				lbPool := &proto.IPAMPoolUpdate{
+					Id:   "pool",
+					Pool: &proto.IPAMPool{Cidr: cidr, AllowedUses: []string{"LoadBalancer"}},
+				}
+				workloadPool := &proto.IPAMPoolUpdate{
+					Id:   "pool",
+					Pool: &proto.IPAMPool{Cidr: cidr, AllowedUses: []string{"Workload"}},
+				}
+				Expect(felixServer.handleIpamPoolUpdate(lbPool, false)).To(Succeed())
+				expectCnatSnatContain(vpp, nil, []string{cidr})
+				Expect(poolEvents).To(Receive(&event))
+				Expect(event.Old).To(BeNil())
+				Expect(pb.Equal(event.New.(*proto.IPAMPool), lbPool.Pool)).To(BeTrue())
+
+				Expect(felixServer.handleIpamPoolUpdate(workloadPool, false)).To(Succeed())
+				expectCnatSnatContain(vpp, []string{cidr}, nil)
+				Expect(poolEvents).To(Receive(&event))
+				Expect(pb.Equal(event.New.(*proto.IPAMPool), workloadPool.Pool)).To(BeTrue())
+
+				Expect(felixServer.handleIpamPoolUpdate(lbPool, false)).To(Succeed())
+				expectCnatSnatContain(vpp, nil, []string{cidr})
+				Expect(felixServer.ippoolmap["pool"]).To(BeIdenticalTo(lbPool.Pool))
+				Expect(poolEvents).To(Receive(&event))
+				Expect(pb.Equal(event.Old.(*proto.IPAMPool), workloadPool.Pool)).To(BeTrue())
+				Expect(pb.Equal(event.New.(*proto.IPAMPool), lbPool.Pool)).To(BeTrue())
+
+				Expect(felixServer.handleIpamPoolRemove(&proto.IPAMPoolRemove{Id: "pool"}, false)).To(Succeed())
+				Expect(poolEvents).To(Receive(&event))
+				Expect(pb.Equal(event.Old.(*proto.IPAMPool), lbPool.Pool)).To(BeTrue())
+				Expect(event.New).To(BeNil())
+				Expect(felixServer.ippoolmap["pool"]).To(BeNil())
+			})
 		})
 		Context("HostMetadata updates", func() {
 			BeforeEach(func() {
@@ -316,29 +369,60 @@ var _ = Describe("Felix functionality", func() {
 				Expect(err).ToNot(HaveOccurred(),
 					"failed to create allowFromHost policy")
 			})
-			It("should handle hostMetadataV4V6 updates of own node", func() {
-				By("receiving a hostmetadatav4v6 update of own node")
-				go func() {
-					<-felixServer.GotOurNodeBGPchan
-				}()
+			DescribeTable("should initialize the local node from Felix host metadata", func(legacy bool) {
 				nodeName := "host"
 				config.NodeName = &nodeName
-				err := felixServer.handleHostMetadataV4V6Update(&proto.HostMetadataV4V6Update{
-					Hostname: "host",
-					Ipv4Addr: "5.5.5.5/32",
-					Ipv6Addr: "f::f/128",
-				}, false)
-				Expect(err).ToNot(HaveOccurred(),
-					"failed to handle hostMetadataV4V6Update")
+				felixServer.state = StateSyncing
+				felixServer.GotOurNodeBGPchan = make(chan interface{}, 1)
+				update := &proto.HostMetadataUpdate{
+					Hostname: nodeName,
+					Ipv4Addr: "5.5.5.5/24",
+					Ipv6Addr: "f::f/64",
+					Asnumber: "64512",
+					Labels:   map[string]string{"zone": "test"},
+				}
+				remove := &proto.HostMetadataRemove{Hostname: nodeName}
+				stream := make([]byte, 0)
+				if legacy {
+					stream = append(stream, hostMetadataFrame(14, &proto.HostMetadataUpdate{
+						Hostname: nodeName,
+						Ipv4Addr: "5.5.5.5",
+					})...)
+					stream = append(stream, hostMetadataFrame(37, update)...)
+					// Calico v3.32 may remove the IPv4-only record before it
+					// removes the full node metadata.
+					stream = append(stream, hostMetadataFrame(18, remove)...)
+					stream = append(stream, hostMetadataFrame(38, remove)...)
+				} else {
+					stream = append(stream, hostMetadataFrame(14, update)...)
+					stream = append(stream, hostMetadataFrame(18, remove)...)
+				}
+				server, client := net.Pipe()
+				defer server.Close()
+				go func() {
+					defer client.Close()
+					_, _ = client.Write(stream)
+				}()
+				messages := felixServer.MessageReader(server)
+				var msg interface{}
+				Eventually(messages).Should(Receive(&msg))
+				Expect(pb.Equal(msg.(*proto.HostMetadataUpdate), update)).To(BeTrue())
+				Expect(felixServer.handleFelixUpdate(msg)).To(Succeed())
+				var nodeSpec interface{}
+				Expect(felixServer.GotOurNodeBGPchan).To(Receive(&nodeSpec))
+				spec := nodeSpec.(*common.LocalNodeSpec)
+				Expect(spec.IPv4Address.String()).To(Equal("5.5.5.5/24"))
+				Expect(spec.IPv6Address.String()).To(Equal("f::f/64"))
+				Expect(spec.ASNumber.String()).To(Equal("64512"))
+				Expect(spec.Labels).To(Equal(update.Labels))
 				expectCnatSnatContain(vpp, []string{"ip4: 5.5.5.5;0", "ip6: f::f;0"}, []string{})
 
-				By("receiving a hostmetadatav4v6 remove of own node")
-				err = felixServer.handleHostMetadataV4V6Remove(&proto.HostMetadataV4V6Remove{
-					Hostname: "host",
-				}, false)
-				Expect(err).To(Equal(NodeWatcherRestartError{}),
-					"failed to handle hostMetadataV4V6Remove")
-			})
+				Eventually(messages).Should(Receive(&msg))
+				Expect(pb.Equal(msg.(*proto.HostMetadataRemove), remove)).To(BeTrue())
+				Expect(felixServer.handleFelixUpdate(msg)).To(Equal(NodeWatcherRestartError{}))
+				_, open := <-messages
+				Expect(open).To(BeFalse())
+			}, Entry("v3.32 legacy messages", true), Entry("v3.33 consolidated messages", false))
 		})
 		Context("HostEndpoint updates", func() {
 			BeforeEach(func() {

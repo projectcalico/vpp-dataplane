@@ -1,9 +1,9 @@
 include ../../common.mk
 
 CPU_PINNING ?= false
-KIND_CALICO_VERSION ?= v3.32.0
+KIND_CALICO_VERSION ?= v3.33.1
 DEBUG ?= false
-TIGERA_OPERATOR_VERSION ?= v3.32.0
+TIGERA_OPERATOR_VERSION ?= $(KIND_CALICO_VERSION)
 
 .PHONY: new-cluster
 new-cluster:
@@ -11,12 +11,11 @@ new-cluster:
 		CLUSTER_NAME=$(CLUSTER_NAME) \
 		KIND="$(KIND)" \
 		./new_cluster.sh
-	mkdir -p $(HOME)/.kube
-	$(KIND) get kubeconfig --name $(CLUSTER_NAME) > $(HOME)/.kube/config
 
 .PHONY: install-cni
 install-cni:
 	@TAG=${TAG} DEBUG=${DEBUG} \
+	CLUSTER_NAME="$(CLUSTER_NAME)" KIND="$(KIND)" \
 	CALICOVPP_PROMETHEUS_ENABLED=${CALICOVPP_PROMETHEUS_ENABLED} \
 	CALICOVPP_HEALTHCHECK_PORT=${CALICOVPP_HEALTHCHECK_PORT} \
 	TIGERA_OPERATOR_VERSION=${TIGERA_OPERATOR_VERSION} \

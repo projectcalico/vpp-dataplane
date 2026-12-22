@@ -1,4 +1,5 @@
 #!/bin/bash
+set -o errexit
 
 VERBOSE=${VERBOSE:-false}
 WAIT=${WAIT:-false}
@@ -9,9 +10,21 @@ if [ "${VERBOSE}" == "true" ]; then
 set -x
 fi
 
-kubectl create -f "https://raw.githubusercontent.com/projectcalico/calico/${TIGERA_OPERATOR_VERSION}/manifests/tigera-operator.yaml"
+: "${CLUSTER_NAME:?Set CLUSTER_NAME to the kind cluster to install}"
+KIND=${KIND:-kind}
+# Give both this script and the overlay a kubeconfig scoped to the named kind
+# cluster, even if the caller's current context points at another cluster.
+kind_kubeconfig=$(mktemp)
+trap 'rm -f "$kind_kubeconfig"' EXIT
+${KIND} get kubeconfig --name "${CLUSTER_NAME}" > "$kind_kubeconfig"
+export KUBECONFIG="$kind_kubeconfig"
+kubectl --context "kind-${CLUSTER_NAME}" --request-timeout=10s get --raw=/readyz > /dev/null
 
-while [[ "$(kubectl api-resources --api-group=operator.tigera.io | grep Installation)" == "" ]]; do echo "waiting for Installation kubectl resource"; sleep 2; done
+kubectl apply --server-side -f "https://raw.githubusercontent.com/projectcalico/calico/${TIGERA_OPERATOR_VERSION}/manifests/tigera-operator.yaml"
+
+for crd in installations.operator.tigera.io apiservers.operator.tigera.io; do
+  kubectl wait --for=create --for=condition=Established "crd/${crd}" --timeout=180s
+done
 
 export TAG=${TAG:-latest}
 
@@ -95,7 +108,7 @@ plugins {
 ${CNAT_CONFIG_BLOCK}
 "
 
-"${SCRIPTDIR}/../../yaml/overlays/dev/kustomize.sh" up
+CALICOVPP_APPLY=true "${SCRIPTDIR}/../../yaml/overlays/dev/kustomize.sh" up
 
 if [ "${WAIT}" == "true" ]; then
 kubectl wait --for=condition=Ready nodes --all --timeout=600s
