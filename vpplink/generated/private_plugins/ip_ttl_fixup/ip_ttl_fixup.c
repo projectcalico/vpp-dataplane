@@ -29,13 +29,19 @@
 #include <vnet/feature/feature.h>
 
 #include <vlibapi/api.h>
+#if __has_include (<vlib/api/api.h>)
+#include <vlib/api/api.h>
+#else
 #include <vlibmemory/api.h>
+#endif
 #include <vpp/app/version.h>
 
 #include <ip_ttl_fixup/ip_ttl_fixup.api_enum.h>
 #include <ip_ttl_fixup/ip_ttl_fixup.api_types.h>
 
+#if __has_include (<vnet/format_fns.h>)
 #include <vnet/format_fns.h>
+#endif
 
 #define REPLY_MSG_ID_BASE ttfm->msg_id_base
 #include <vlibapi/api_helper_macros.h>
@@ -406,12 +412,21 @@ vl_api_ip_ttl_fixup_configure_t_handler (vl_api_ip_ttl_fixup_configure_t *mp)
 {
   ip_ttl_fixup_main_t *ttfm = &ip_ttl_fixup_main;
   vl_api_ip_ttl_fixup_configure_reply_t *rmp;
+  u32 src_sw_if_index = mp->src_sw_if_index;
+  u32 dst_sw_if_index = mp->dst_sw_if_index;
   int rv;
 
-  rv =
-    ip_ttl_fixup_configure (ntohl (mp->src_sw_if_index), ntohl (mp->dst_sw_if_index), mp->enable);
+#if !__has_include (<vlib/api/api.h>)
+  src_sw_if_index = clib_net_to_host_u32 (src_sw_if_index);
+  dst_sw_if_index = clib_net_to_host_u32 (dst_sw_if_index);
+#endif
+  rv = ip_ttl_fixup_configure (src_sw_if_index, dst_sw_if_index, mp->enable);
 
+#if __has_include (<vlib/api/api.h>)
+  REPLY_MACRO_END (VL_API_IP_TTL_FIXUP_CONFIGURE_REPLY);
+#else
   REPLY_MACRO (VL_API_IP_TTL_FIXUP_CONFIGURE_REPLY);
+#endif
 }
 
 /* ----------------------------------------------------------------

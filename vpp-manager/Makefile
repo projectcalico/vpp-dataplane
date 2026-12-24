@@ -33,7 +33,6 @@ VPP_REL_DEB_LIST = \
 	${VPP_DIR}/build-root/build-vpp-native/vpp/lib/x86_64-linux-gnu/libvppcom.so* \
 	${VPP_DIR}/build-root/build-vpp-native/vpp/lib/x86_64-linux-gnu/libvlibapi.so* \
 	${VPP_DIR}/build-root/build-vpp-native/vpp/lib/x86_64-linux-gnu/libvppinfra.so* \
-	${VPP_DIR}/build-root/build-vpp-native/vpp/lib/x86_64-linux-gnu/libvlibmemoryclient.so* \
 	${VPP_DIR}/extras/libmemif/release/install/lib/libmemif.so \
 
 VPP_DBG_DEB_LIST = \
@@ -48,7 +47,6 @@ VPP_DBG_DEB_LIST = \
 	${VPP_DIR}/build-root/build-vpp_debug-native/vpp/lib/x86_64-linux-gnu/libvppcom.so* \
 	${VPP_DIR}/build-root/build-vpp_debug-native/vpp/lib/x86_64-linux-gnu/libvlibapi.so* \
 	${VPP_DIR}/build-root/build-vpp_debug-native/vpp/lib/x86_64-linux-gnu/libvppinfra.so* \
-	${VPP_DIR}/build-root/build-vpp_debug-native/vpp/lib/x86_64-linux-gnu/libvlibmemoryclient.so* \
 	${VPP_DIR}/extras/libmemif/debug/install/lib/libmemif.so \
 
 PATCHES = $(sort $(wildcard $(VPPLINK_DIR)/generated/patches/*.patch))
@@ -199,6 +197,10 @@ vpp: clone-vpp vpp-build-env version-file
 	mkdir -p $(CURDIR)/artifacts/release
 	cp $(VPP_DBG_DEB_LIST) $(CURDIR)/artifacts/debug
 	cp $(VPP_REL_DEB_LIST) $(CURDIR)/artifacts/release
+	@if [ -f "$(VPP_DIR)/src/vlibmemory/api.h" ]; then \
+		cp $(VPP_DIR)/build-root/build-vpp_debug-native/vpp/lib/x86_64-linux-gnu/libvlibmemoryclient.so* $(CURDIR)/artifacts/debug && \
+		cp $(VPP_DIR)/build-root/build-vpp-native/vpp/lib/x86_64-linux-gnu/libvlibmemoryclient.so* $(CURDIR)/artifacts/release; \
+	fi
 	cp $(VERSION_FILE) $(CURDIR)/artifacts/debug
 	cp $(VERSION_FILE) $(CURDIR)/artifacts/release
 

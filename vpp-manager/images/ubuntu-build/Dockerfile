@@ -15,7 +15,7 @@ RUN apt-get update \
 	cmake ninja-build python3-jsonschema python3-yaml \
 	python3-venv \
 	python3-dev python3-pip \
-	libnl-3-dev libnl-route-3-dev libmnl-dev \
+	libnl-3-dev libnl-genl-3-dev libnl-route-3-dev libmnl-dev \
 	python3-virtualenv \
 	libssl-dev libssh-dev \
 	libelf-dev libpcap-dev \
@@ -25,7 +25,7 @@ RUN apt-get update \
 	libpcap-dev \
 	python3-virtualenv \
 	libssl-dev \
-	clang clang-format-11 \
+	clang libclang-dev llvm-dev clang-format-11 \
 	libffi7 \
 	enchant-2 \
 	tshark \

@@ -13,7 +13,6 @@
  * limitations under the License.
  */
 
-#include <vlibmemory/api.h>
 #include <vnet/dpo/load_balance.h>
 #include <vnet/dpo/load_balance_map.h>
 
