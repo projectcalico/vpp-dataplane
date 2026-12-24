@@ -123,10 +123,19 @@ git_clone_cd_and_reset "$VPP_DIR" ${BASE}
 
 git_cherry_pick refs/changes/43/42343/2 # 42343: vcl: LDP default to regular option | https://gerrit.fd.io/r/c/vpp/+/42343
 
-# IPv6 related fixes:
-git_cherry_pick refs/changes/50/44350/3 # 44350: vnet: fix unicast NA handling in ND proxy | https://gerrit.fd.io/r/c/vpp/+/44350
-git_cherry_pick refs/changes/99/45099/2 # 45099: ip6-nd: add nd-proxy all dst | https://gerrit.fd.io/r/c/vpp/+/45099
-git_cherry_pick refs/changes/46/45046/4 # 45046: ip6-nd: add punt reason for neigh advs | https://gerrit.fd.io/r/c/vpp/+/45046
+# The current VPP stack was rebased after the vlibmemory split. The
+# pinned VPP release still needs its original patches and ordering.
+if [ -f src/vlib/api/api.h ]; then
+    git_cherry_pick refs/changes/50/44350/11 # validate ND messages in the mirror proxy
+    git_cherry_pick refs/changes/46/45046/10 # make Neighbor Advertisement punting configurable
+    git_cherry_pick refs/changes/99/45099/8 # add all-dst mode to ND mirror proxy
+else
+    git_cherry_pick refs/changes/50/44350/3 # fix unicast NA handling in ND proxy
+    git_cherry_pick refs/changes/99/45099/2 # add nd-proxy all dst
+    git_cherry_pick refs/changes/46/45046/4 # add punt reason for neigh advs
+    git_cherry_pick refs/changes/09/46809/3 # skip output SNAT for unsupported protocols
+    git_cherry_pick refs/changes/51/47851/1 # preserve VCL mq wait callbacks in forked workers
+fi
 
 # --------------- private patches/plugins ---------------
 # Patch files generated with 'git format-patch --zero-commit -o ./patches/ HEAD^^^^'
