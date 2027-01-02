@@ -466,7 +466,8 @@ pbl_client_last_lock_gone (fib_node_t *node)
    clib_error_t *e = 0;
    u32 port_a, port_b;
    int is_add = 1, ii;
-   u32 iproto, proto;
+   u8 iproto;
+   u32 proto;
 
    args->pci = INDEX_INVALID;
    for (ii = 0; ii < PBL_CLIENT_PORT_MAP_N_PROTOS; ii++)
