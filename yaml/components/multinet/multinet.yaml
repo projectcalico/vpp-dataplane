@@ -177,6 +177,12 @@ rules:
       - ipamconfigurations
     verbs:
       - get
+  # Calico IPAM checks reservations when the agent allocates an SRv6 SID.
+  - apiGroups: ["projectcalico.org", "crd.projectcalico.org"]
+    resources:
+      - ipreservations
+    verbs:
+      - list
   # Block affinities must also be watchable by confd for route aggregation.
   - apiGroups: ["projectcalico.org", "crd.projectcalico.org"]
     resources:

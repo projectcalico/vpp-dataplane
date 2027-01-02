@@ -207,13 +207,14 @@ function test_policy_ipv4 ()
     # ---- Calico: Ingress Deny All ----
     echo "--Calico ingress deny all--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-ingress-deny-all
   namespace: policy
 spec:
   selector: role == 'server'
+  types: [Ingress]
   ingress: []
 EOF
 
@@ -224,7 +225,7 @@ EOF
     test_expect_fail "Calico ingress deny cross-node"  curl -s --max-time 3 http://${POLICY_SVC_IP}
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-ingress-deny-all
@@ -234,7 +235,7 @@ EOF
     # ---- Calico: Ingress Allow TCP:80 from clients ----
     echo "--Calico ingress allow TCP:80--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-ingress-allow-tcp80
@@ -260,7 +261,7 @@ EOF
     assert_test_output_contains "Welcome to nginx"
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-ingress-allow-tcp80
@@ -270,13 +271,14 @@ EOF
     # ---- Calico: Egress Deny All ----
     echo "--Calico egress deny all--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-egress-deny-all
   namespace: policy
 spec:
   selector: role == 'client'
+  types: [Egress]
   egress: []
 EOF
 
@@ -287,7 +289,7 @@ EOF
     test_expect_fail "Calico egress deny cross-node"  curl -s --max-time 3 http://${POLICY_SVC_IP}
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-egress-deny-all
@@ -298,7 +300,7 @@ EOF
     # Policy is enforced post-DNAT: destination is the backend pod IP, not the ClusterIP.
     echo "--Calico egress allow TCP:80 (post-DNAT selector)--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-egress-allow-tcp80
@@ -323,7 +325,7 @@ EOF
     assert_test_output_contains "Welcome to nginx"
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-egress-allow-tcp80
@@ -418,13 +420,14 @@ EOF
 
     # Apply ingress deny-all while the session is in flight
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-session-deny
   namespace: policy
 spec:
   selector: role == 'server'
+  types: [Ingress]
   ingress: []
 EOF
 
@@ -441,7 +444,7 @@ EOF
     assert_test_output_contains "Welcome to nginx"
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-session-deny
@@ -450,8 +453,8 @@ EOF
 
     # ---- Cleanup & verify connectivity restored ----
     echo "--Cleanup: verify all policies removed--"
-    kubectl -n policy delete networkpolicy --all --ignore-not-found
-    kubectl -n policy delete networkpolicies.crd.projectcalico.org --all --ignore-not-found 2>/dev/null || true
+    kubectl -n policy delete networkpolicies.networking.k8s.io --all --ignore-not-found || TEST_FAILED=1
+    kubectl -n policy delete networkpolicies.projectcalico.org --all --ignore-not-found || TEST_FAILED=1
     sleep ${POLICY_PROPAGATION_DELAY:-3}
 
     POD=policy-client
@@ -529,8 +532,7 @@ function test_nat_ipv4 ()
 
        echo "--SNAT: pod -> outside cluster--"
        POD=nat-client
-       test "SNAT external connectivity"             curl -s --max-time 3 http://checkip.amazonaws.com
-       assert_test_output_contains_not "curl: ("
+       test "SNAT external connectivity"             curl -fsS --max-time 3 http://checkip.amazonaws.com
 
        echo "--ICMP SNAT: pod -> outside cluster--"
        test "ICMP SNAT external connectivity"        ping -c 1 -W 3 8.8.8.8
@@ -560,13 +562,14 @@ function test_nat_policy_ipv4 ()
     # ---- Group 1: DNAT + Calico ingress deny on server ----
     echo "--DNAT + Calico ingress deny all on server--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-ingress-deny-all
   namespace: nat-policy
 spec:
   selector: role == 'server'
+  types: [Ingress]
   ingress: []
 EOF
 
@@ -577,7 +580,7 @@ EOF
     test_expect_fail "DNAT + Calico ingress deny cross-node"  curl -s --max-time 3 http://${NP_SVC_IP}
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-ingress-deny-all
@@ -587,7 +590,7 @@ EOF
     # ---- Group 1b: DNAT + Calico ingress allow TCP:80 from clients ----
     echo "--DNAT + Calico ingress allow TCP:80 from clients--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-ingress-allow-tcp80
@@ -613,7 +616,7 @@ EOF
     assert_test_output_contains "Welcome to nginx"
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-ingress-allow-tcp80
@@ -623,13 +626,14 @@ EOF
     # ---- Group 2: DNAT + Calico egress deny on client ----
     echo "--DNAT + Calico egress deny all on client--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-egress-deny-all
   namespace: nat-policy
 spec:
   selector: role == 'client'
+  types: [Egress]
   egress: []
 EOF
 
@@ -640,7 +644,7 @@ EOF
     test_expect_fail "DNAT + Calico egress deny cross-node"  curl -s --max-time 3 http://${NP_SVC_IP}
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-egress-deny-all
@@ -651,7 +655,7 @@ EOF
     # Policy is enforced post-DNAT: destination is the backend pod IP, not the ClusterIP.
     echo "--DNAT + Calico egress allow TCP:80 (post-DNAT selector)--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-egress-allow-tcp80
@@ -676,7 +680,7 @@ EOF
     assert_test_output_contains "Welcome to nginx"
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-egress-allow-tcp80
@@ -686,13 +690,14 @@ EOF
     # ---- Group 3: SNAT + Calico egress deny on client ----
     echo "--SNAT + Calico egress deny all on client--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-egress-deny-all
   namespace: nat-policy
 spec:
   selector: role == 'client'
+  types: [Egress]
   egress: []
 EOF
 
@@ -700,7 +705,7 @@ EOF
     test_expect_fail "SNAT + Calico egress deny external"   curl -s --max-time 3 http://1.1.1.1
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-egress-deny-all
@@ -710,7 +715,7 @@ EOF
     # ---- Group 3b: SNAT + Calico egress allow external ----
     echo "--SNAT + Calico egress allow external--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-egress-allow-external
@@ -732,7 +737,7 @@ EOF
     assert_test_output_contains_not "curl: ("
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-egress-allow-external
@@ -742,13 +747,14 @@ EOF
     # ---- Group 4: Hairpin NAT + Calico ingress deny on hairpin pod ----
     echo "--Hairpin NAT + Calico ingress deny on pod--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-hairpin-ingress-deny
   namespace: nat-policy
 spec:
   selector: role == 'hairpin'
+  types: [Ingress]
   ingress: []
 EOF
 
@@ -756,7 +762,7 @@ EOF
     test_expect_fail "Hairpin NAT + Calico ingress deny"   curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://${NP_HAIRPIN_SVC_IP}:8080
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-hairpin-ingress-deny
@@ -766,13 +772,14 @@ EOF
     # ---- Group 4b: Hairpin NAT + Calico egress deny on hairpin pod ----
     echo "--Hairpin NAT + Calico egress deny on pod--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-hairpin-egress-deny
   namespace: nat-policy
 spec:
   selector: role == 'hairpin'
+  types: [Egress]
   egress: []
 EOF
 
@@ -780,7 +787,7 @@ EOF
     test_expect_fail "Hairpin NAT + Calico egress deny"   curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://${NP_HAIRPIN_SVC_IP}:8080
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-hairpin-egress-deny
@@ -793,13 +800,14 @@ EOF
     NP_SERVER_POD_IP=$(getPodIP)
 
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-icmp-ingress-deny
   namespace: nat-policy
 spec:
   selector: role == 'server'
+  types: [Ingress]
   ingress: []
 EOF
 
@@ -810,7 +818,7 @@ EOF
     test_expect_fail "ICMP + Calico ingress deny cross-node"  ping -c 1 -W 3 ${NP_SERVER_POD_IP}
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-icmp-ingress-deny
@@ -820,7 +828,7 @@ EOF
     # ---- Group 5b: ICMP + Calico ingress allow ICMP from clients ----
     echo "--ICMP + Calico ingress allow ICMP from clients--"
     cat <<EOF | apply_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-icmp-ingress-allow
@@ -843,7 +851,7 @@ EOF
     assert_test_output_contains "1 received"
 
     cat <<EOF | delete_and_wait_policy
-apiVersion: crd.projectcalico.org/v1
+apiVersion: projectcalico.org/v3
 kind: NetworkPolicy
 metadata:
   name: calico-icmp-ingress-allow
@@ -852,8 +860,8 @@ EOF
 
     # ---- Cleanup & verify connectivity restored ----
     echo "--Cleanup: verify all policies removed--"
-    kubectl -n nat-policy delete networkpolicy --all --ignore-not-found
-    kubectl -n nat-policy delete networkpolicies.crd.projectcalico.org --all --ignore-not-found 2>/dev/null || true
+    kubectl -n nat-policy delete networkpolicies.networking.k8s.io --all --ignore-not-found || TEST_FAILED=1
+    kubectl -n nat-policy delete networkpolicies.projectcalico.org --all --ignore-not-found || TEST_FAILED=1
     sleep ${POLICY_PROPAGATION_DELAY:-3}
 
     POD=np-client
@@ -997,5 +1005,7 @@ if [ $# = 0 ]; then
 	done
 else
 	mkdir -p $LOG_DIR
-	"test_$1"
+	TEST_FAILED=0
+	"test_$1" || TEST_FAILED=1
+	exit "$TEST_FAILED"
 fi

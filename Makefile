@@ -42,7 +42,9 @@ kind-install-cni:
 	$(MAKE) -C test/kind install-cni
 
 .PHONY: kind
-kind: kind-new-cluster image-kind kind-install-cni
+kind: kind-new-cluster
+	$(MAKE) image-kind
+	$(MAKE) kind-install-cni
 
 .PHONY: push
 push:
@@ -160,48 +162,57 @@ test-install-calicovpp-dev-srv6:
 	$(MAKE) test-install-calico CALICO_INSTALLATION=installation-test-v6
 	kubectl kustomize yaml/overlays/test-vagrant-srv6-mounts | kubectl apply -f -
 
+define finish-network-test
+teardown_status=0; test/scripts/test.sh down $(1) || teardown_status=$$?; \
+	if [ $$status -ne 0 ] || [ $$teardown_status -ne 0 ]; then \
+		printf 'Network tests exited with %s, teardown exited with %s\n' "$$status" "$$teardown_status" >&2; \
+	fi; \
+	if [ $$status -ne 0 ]; then exit $$status; fi; \
+	exit $$teardown_status
+endef
+
 .PHONY: run-tests
 run-tests:
 	test/scripts/test.sh up iperf v4
 	kubectl -n iperf wait pod/iperf-client $$(kubectl -n iperf get pods -l 'app in (iperf-server,iperf-nodeport)' -o name) --for=condition=Ready --timeout=60s
-	test/scripts/cases.sh ipv4
-	test/scripts/test.sh down iperf v4
+	status=0; test/scripts/cases.sh ipv4 || status=$$?; \
+		$(call finish-network-test,iperf v4)
 
 .PHONY: run-tests-v6
 run-tests-v6:
 	test/scripts/test.sh up iperf v6
 	kubectl -n iperf wait pod/iperf-client $$(kubectl -n iperf get pods -l 'app in (iperf-server,iperf-nodeport)' -o name) --for=condition=Ready --timeout=60s
-	test/scripts/cases.sh ipv4
-	test/scripts/cases.sh ipv6
-	test/scripts/test.sh down iperf v6
+	status=0; test/scripts/cases.sh ipv4 || status=$$?; \
+		test/scripts/cases.sh ipv6 || status=$$?; \
+		$(call finish-network-test,iperf v6)
 
 .PHONY: run-tests-nat
 run-tests-nat:
 	test/scripts/test.sh up nat
 	@bash -c 'kubectl -n nat wait pod --all --for=condition=Ready --timeout=60s'
-	test/scripts/cases.sh nat_ipv4
-	test/scripts/test.sh down nat
+	status=0; test/scripts/cases.sh nat_ipv4 || status=$$?; \
+		$(call finish-network-test,nat)
 
 .PHONY: run-tests-policy
 run-tests-policy:
 	test/scripts/test.sh up policy
 	@bash -c 'kubectl -n policy wait pod --all --for=condition=Ready --timeout=60s'
-	test/scripts/cases.sh policy_ipv4
-	test/scripts/test.sh down policy
+	status=0; test/scripts/cases.sh policy_ipv4 || status=$$?; \
+		$(call finish-network-test,policy)
 
 .PHONY: run-tests-nat-policy
 run-tests-nat-policy:
 	test/scripts/test.sh up nat-policy
 	@bash -c 'kubectl -n nat-policy wait pod --all --for=condition=Ready --timeout=60s'
-	test/scripts/cases.sh nat_policy_ipv4
-	test/scripts/test.sh down nat-policy
+	status=0; test/scripts/cases.sh nat_policy_ipv4 || status=$$?; \
+		$(call finish-network-test,nat-policy)
 
 .PHONY: run-tests-hep
 run-tests-hep:
 	test/scripts/test.sh up hep
 	@bash -c 'kubectl -n hep wait pod --all --for=condition=Ready --timeout=60s'
-	test/scripts/cases.sh hep_ipv4
-	test/scripts/test.sh down hep
+	status=0; test/scripts/cases.sh hep_ipv4 || status=$$?; \
+		$(call finish-network-test,hep)
 
 .PHONY: run-main-tests
 run-main-tests: run-tests-nat run-tests-policy run-tests-nat-policy run-tests-hep

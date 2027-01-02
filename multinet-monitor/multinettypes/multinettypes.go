@@ -16,8 +16,6 @@ package multinettypes
 
 import (
 	netv1 "github.com/k8snetworkplumbingwg/network-attachment-definition-client/pkg/apis/k8s.cni.cncf.io/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"sigs.k8s.io/controller-runtime/pkg/scheme"
 )
 
 type dataplaneOptions struct {
@@ -34,16 +32,12 @@ type NetConfList struct {
 }
 
 var (
-	// GroupVersion is group version used to register these objects
-	GroupVersion = schema.GroupVersion{Group: "k8s.cni.cncf.io", Version: "v1"}
+	// GroupVersion identifies NetworkAttachmentDefinition resources.
+	GroupVersion = netv1.SchemeGroupVersion
 
-	// SchemeBuilder is used to add go types to the GroupVersionKind scheme
-	SchemeBuilder = &scheme.Builder{GroupVersion: GroupVersion}
+	// SchemeBuilder is used to register NetworkAttachmentDefinition resources.
+	SchemeBuilder = netv1.SchemeBuilder
 
-	// AddToScheme adds the types in this group-version to the given scheme.
+	// AddToScheme adds NetworkAttachmentDefinition resources to the scheme.
 	AddToScheme = SchemeBuilder.AddToScheme
 )
-
-func init() {
-	SchemeBuilder.Register(&netv1.NetworkAttachmentDefinition{}, &netv1.NetworkAttachmentDefinitionList{})
-}

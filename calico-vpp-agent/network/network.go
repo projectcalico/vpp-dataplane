@@ -17,9 +17,7 @@ package network
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"sigs.k8s.io/controller-runtime/pkg/scheme"
 )
 
 const (
@@ -32,7 +30,7 @@ var (
 	GroupVersion = schema.GroupVersion{Group: "projectcalico.org", Version: "v3"}
 
 	// SchemeBuilder is used to add go types to the GroupVersionKind scheme
-	SchemeBuilder = &scheme.Builder{GroupVersion: GroupVersion}
+	SchemeBuilder = runtime.NewSchemeBuilder(addKnownTypes)
 
 	// AddToScheme adds the types in this group-version to the given scheme.
 	AddToScheme = SchemeBuilder.AddToScheme
@@ -126,6 +124,8 @@ func (in *NetworkList) DeepCopyObject() runtime.Object {
 	return nil
 }
 
-func init() {
-	SchemeBuilder.Register(&Network{}, &NetworkList{})
+func addKnownTypes(scheme *runtime.Scheme) error {
+	scheme.AddKnownTypes(GroupVersion, &Network{}, &NetworkList{})
+	metav1.AddToGroupVersion(scheme, GroupVersion)
+	return nil
 }

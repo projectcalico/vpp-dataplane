@@ -21,12 +21,15 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/pkg/errors"
+	calicov3 "github.com/projectcalico/api/pkg/apis/projectcalico/v3"
 	felixConfig "github.com/projectcalico/calico/felix/config"
 	"github.com/sirupsen/logrus"
 	"go.fd.io/govpp/adapter"
@@ -223,33 +226,33 @@ func (s *Server) mapTagToInterfaceDetails() (tagIfDetails map[string]interfaceDe
 	return tagIfDetails, nil
 }
 
-func InstallFelixPlugin() (err error) {
-	err = os.RemoveAll(FelixPluginDstPath)
-	if err != nil {
-		logrus.Warnf("Could not delete %s: %v", FelixPluginDstPath, err)
-	}
-
+func InstallFelixPlugin() error {
 	in, err := os.Open(FelixPluginSrcPath)
 	if err != nil {
 		return errors.Wrap(err, "cannot open felix plugin to copy")
 	}
 	defer in.Close()
 
-	out, err := os.OpenFile(FelixPluginDstPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0755)
+	out, err := os.CreateTemp(filepath.Dir(FelixPluginDstPath), ".felix-api-proxy-*")
 	if err != nil {
-		return errors.Wrap(err, "cannot open felix plugin to write")
+		return errors.Wrap(err, "cannot create temporary felix plugin")
 	}
-	defer func() {
-		cerr := out.Close()
-		if err == nil {
-			err = errors.Wrap(cerr, "cannot close felix plugin file")
-		}
-	}()
+	defer os.Remove(out.Name())
+	defer out.Close()
+
 	if _, err = io.Copy(out, in); err != nil {
-		return errors.Wrap(err, "cannot copy data")
+		return errors.Wrap(err, "cannot copy felix plugin")
 	}
-	err = out.Sync()
-	return errors.Wrapf(err, "could not sync felix plugin changes")
+	if err = out.Chmod(0755); err != nil {
+		return errors.Wrap(err, "cannot make felix plugin executable")
+	}
+	if err = out.Sync(); err != nil {
+		return errors.Wrap(err, "cannot sync felix plugin")
+	}
+	if err = out.Close(); err != nil {
+		return errors.Wrap(err, "cannot close felix plugin")
+	}
+	return errors.Wrap(os.Rename(out.Name(), FelixPluginDstPath), "cannot install felix plugin")
 }
 
 func (s *Server) getEndpointToHostAction() types.RuleAction {
@@ -590,10 +593,6 @@ func (s *Server) handleFelixUpdate(msg interface{}) (err error) {
 			err = s.handleHostMetadataUpdate(m, pending)
 		case *proto.HostMetadataRemove:
 			err = s.handleHostMetadataRemove(m, pending)
-		case *proto.HostMetadataV4V6Update:
-			err = s.handleHostMetadataV4V6Update(m, pending)
-		case *proto.HostMetadataV4V6Remove:
-			err = s.handleHostMetadataV4V6Remove(m, pending)
 		case *proto.IPAMPoolUpdate:
 			err = s.handleIpamPoolUpdate(m, pending)
 		case *proto.IPAMPoolRemove:
@@ -1161,16 +1160,6 @@ func (s *Server) handleWorkloadEndpointRemove(msg *proto.WorkloadEndpointRemove,
 	return nil
 }
 
-func (s *Server) handleHostMetadataUpdate(msg *proto.HostMetadataUpdate, pending bool) (err error) {
-	s.log.Debugf("Ignoring HostMetadataUpdate")
-	return nil
-}
-
-func (s *Server) handleHostMetadataRemove(msg *proto.HostMetadataRemove, pending bool) (err error) {
-	s.log.Debugf("Ignoring HostMetadataRemove")
-	return nil
-}
-
 func (s *Server) handleWireguardEndpointUpdate(msg *proto.WireguardEndpointUpdate, pending bool) (err error) {
 	s.log.Infof("Received wireguard public key %+v", msg)
 	var old *common.NodeWireguardPublicKey
@@ -1193,10 +1182,10 @@ func (s *Server) handleWireguardEndpointRemove(msg *proto.WireguardEndpointRemov
 	return nil
 }
 
-func (s *Server) handleHostMetadataV4V6Update(msg *proto.HostMetadataV4V6Update, pending bool) (err error) {
+func (s *Server) handleHostMetadataUpdate(msg *proto.HostMetadataUpdate, pending bool) (err error) {
 	localNodeSpec, err := common.NewLocalNodeSpec(msg)
 	if err != nil {
-		return errors.Wrapf(err, "handleHostMetadataV4V6Update errored")
+		return errors.Wrapf(err, "handleHostMetadataUpdate errored")
 	}
 	old, found := s.nodeStatesByName[localNodeSpec.Name]
 
@@ -1269,12 +1258,14 @@ func (s *Server) handleHostMetadataV4V6Update(msg *proto.HostMetadataV4V6Update,
 	return nil
 }
 
-func (s *Server) handleHostMetadataV4V6Remove(msg *proto.HostMetadataV4V6Remove, pending bool) (err error) {
+func (s *Server) handleHostMetadataRemove(msg *proto.HostMetadataRemove, pending bool) (err error) {
 	old, found := s.nodeStatesByName[msg.Hostname]
 	if !found {
-		return fmt.Errorf("node %s to delete not found", msg.Hostname)
+		s.log.WithField("hostname", msg.Hostname).Debug("Ignoring Felix host metadata removal for unknown node")
+		return nil
 	}
 
+	delete(s.nodeStatesByName, msg.Hostname)
 	common.SendEvent(common.CalicoVppEvent{
 		Type: common.PeerNodeStateChanged,
 		Old:  old,
@@ -1287,109 +1278,91 @@ func (s *Server) handleHostMetadataV4V6Remove(msg *proto.HostMetadataV4V6Remove,
 	return nil
 }
 
-func (s *Server) handleIpamPoolUpdate(msg *proto.IPAMPoolUpdate, pending bool) (err error) {
-	if msg.GetId() == "" {
-		s.log.Debugf("Empty pool")
+func (s *Server) handleIpamPoolUpdate(msg *proto.IPAMPoolUpdate, pending bool) error {
+	return s.updateIPAMPool(msg.GetId(), msg.GetPool())
+}
+
+func (s *Server) handleIpamPoolRemove(msg *proto.IPAMPoolRemove, pending bool) error {
+	return s.updateIPAMPool(msg.GetId(), nil)
+}
+
+func (s *Server) updateIPAMPool(id string, newPool *proto.IPAMPool) error {
+	if id == "" {
 		return nil
 	}
 	s.ippoolLock.Lock()
 	defer s.ippoolLock.Unlock()
 
-	newIpamPool := msg.GetPool()
-	oldIpamPool, found := s.ippoolmap[msg.GetId()]
-	if found && ipamPoolEquals(newIpamPool, oldIpamPool) {
-		s.log.Infof("Unchanged pool: %s, nat:%t", msg.GetId(), newIpamPool.GetMasquerade())
+	oldPool := s.ippoolmap[id]
+	if ipamPoolEquals(oldPool, newPool) {
 		return nil
-	} else if found {
-		s.log.Infof("Updating pool: %s, nat:%t", msg.GetId(), newIpamPool.GetMasquerade())
-		s.ippoolmap[msg.GetId()] = newIpamPool
-		if newIpamPool.GetCidr() != oldIpamPool.GetCidr() ||
-			newIpamPool.GetMasquerade() != oldIpamPool.GetMasquerade() {
-			var err, err2 error
-			err = s.addDelSnatPrefixForIPPoolOrDefer(oldIpamPool, false /* isAdd */)
-			err2 = s.addDelSnatPrefixForIPPoolOrDefer(newIpamPool, true /* isAdd */)
-			if err != nil || err2 != nil {
-				return errors.Errorf("error updating snat prefix del:%s, add:%s", err, err2)
+	}
+	oldExclusion := ipamPoolSNATExclusion(oldPool)
+	newExclusion := ipamPoolSNATExclusion(newPool)
+	if oldExclusion.GetCidr() != newExclusion.GetCidr() {
+		if oldExclusion != nil {
+			if err := s.addDelSnatPrefixForIPPoolOrDefer(oldExclusion, false); err != nil {
+				return errors.Wrap(err, "remove IPAM pool SNAT exclusion")
 			}
-			common.SendEvent(common.CalicoVppEvent{
-				Type: common.IpamConfChanged,
-				Old:  ipamPoolCopy(oldIpamPool),
-				New:  ipamPoolCopy(newIpamPool),
-			})
 		}
-	} else {
-		s.log.Infof("Adding pool: %s, nat:%t", msg.GetId(), newIpamPool.GetMasquerade())
-		s.ippoolmap[msg.GetId()] = newIpamPool
-		s.log.Debugf("Pool %v Added, handler called", msg)
-		err = s.addDelSnatPrefixForIPPoolOrDefer(newIpamPool, true /* isAdd */)
-		if err != nil {
-			return errors.Wrap(err, "error handling ipam add")
+		if newExclusion != nil {
+			if err := s.addDelSnatPrefixForIPPoolOrDefer(newExclusion, true); err != nil {
+				if oldExclusion != nil {
+					if restoreErr := s.addDelSnatPrefixForIPPoolOrDefer(oldExclusion, true); restoreErr != nil {
+						s.log.WithError(restoreErr).Error("Failed to restore previous IPAM pool SNAT exclusion")
+					}
+				}
+				return errors.Wrap(err, "add IPAM pool SNAT exclusion")
+			}
 		}
-		common.SendEvent(common.CalicoVppEvent{
-			Type: common.IpamConfChanged,
-			Old:  nil,
-			New:  ipamPoolCopy(newIpamPool),
-		})
 	}
+
+	event := common.CalicoVppEvent{Type: common.IpamConfChanged}
+	if oldPool != nil {
+		event.Old = ipamPoolCopy(oldPool)
+	}
+	if newPool == nil {
+		delete(s.ippoolmap, id)
+	} else {
+		s.ippoolmap[id] = newPool
+		event.New = ipamPoolCopy(newPool)
+	}
+	common.SendEvent(event)
 	return nil
 }
 
-func (s *Server) handleIpamPoolRemove(msg *proto.IPAMPoolRemove, pending bool) (err error) {
-	if msg.GetId() == "" {
-		s.log.Debugf("Empty pool")
+func ipamPoolSNATExclusion(pool *proto.IPAMPool) *proto.IPAMPool {
+	uses := pool.GetAllowedUses()
+	// The host still routes VIPs through VPP. Leave their destinations eligible
+	// for outbound SNAT, as Felix does for LoadBalancer-only pools on Linux.
+	if len(uses) == 1 && uses[0] == string(calicov3.IPPoolAllowedUseLoadBalancer) {
 		return nil
 	}
+	return pool
+}
 
-	s.ippoolLock.Lock()
-	defer s.ippoolLock.Unlock()
-	oldIpamPool, found := s.ippoolmap[msg.GetId()]
-	if found {
-		delete(s.ippoolmap, msg.GetId())
-		s.log.Infof("Deleting pool: %s", msg.GetId())
-		s.log.Debugf("Pool %s deleted, handler called", oldIpamPool.Cidr)
-		err = s.addDelSnatPrefixForIPPoolOrDefer(oldIpamPool, false /* isAdd */)
-		if err != nil {
-			return errors.Wrap(err, "error handling ipam deletion")
-		}
-		common.SendEvent(common.CalicoVppEvent{
-			Type: common.IpamConfChanged,
-			Old:  ipamPoolCopy(oldIpamPool),
-			New:  nil,
-		})
-	} else {
-		s.log.Warnf("Deleting unknown ippool")
+func ipamPoolCopy(pool *proto.IPAMPool) *proto.IPAMPool {
+	if pool == nil {
 		return nil
 	}
-	return nil
+	return &proto.IPAMPool{
+		Cidr:        pool.Cidr,
+		Masquerade:  pool.Masquerade,
+		IpipMode:    pool.IpipMode,
+		VxlanMode:   pool.VxlanMode,
+		AllowedUses: slices.Clone(pool.AllowedUses),
+	}
 }
 
-func ipamPoolCopy(ipamPool *proto.IPAMPool) *proto.IPAMPool {
-	if ipamPool != nil {
-		return &proto.IPAMPool{
-			Cidr:       ipamPool.Cidr,
-			Masquerade: ipamPool.Masquerade,
-			IpipMode:   ipamPool.IpipMode,
-			VxlanMode:  ipamPool.VxlanMode,
-		}
+func ipamPoolEquals(a, b *proto.IPAMPool) bool {
+	if a == nil || b == nil {
+		return a == b
 	}
-	return nil
-}
-
-// Compare only the fields that make a difference for this agent i.e. the fields that have an impact on routing
-func ipamPoolEquals(a *proto.IPAMPool, b *proto.IPAMPool) bool {
-	if (a == nil || b == nil) && a != b {
-		return false
-	}
-	if a.Cidr != b.Cidr {
-		return false
-	}
-	if a.IpipMode != b.IpipMode {
-		return false
-	}
-	if a.VxlanMode != b.VxlanMode {
-		return false
-	}
-	return true
+	return a.Cidr == b.Cidr &&
+		a.Masquerade == b.Masquerade &&
+		a.IpipMode == b.IpipMode &&
+		a.VxlanMode == b.VxlanMode &&
+		slices.Equal(a.AllowedUses, b.AllowedUses)
 }
 
 type pendingSnatPrefix struct {
@@ -1399,7 +1372,7 @@ type pendingSnatPrefix struct {
 
 // addDelSnatPrefixForIPPoolOrDefer calls addDelSnatPrefixForIPPool if the SNAT
 // address has already been configured, otherwise queues the operation for replay
-// once handleHostMetadataV4V6Update sets it. This prevents CnatAddDelSnatPrefix
+// once handleHostMetadataUpdate sets it. This prevents CnatAddDelSnatPrefix
 // from being called before CnatSetSnatAddresses during the initial Felix sync.
 func (s *Server) addDelSnatPrefixForIPPoolOrDefer(pool *proto.IPAMPool, isAdd bool) error {
 	if !s.snatAddressSet {
@@ -1409,11 +1382,8 @@ func (s *Server) addDelSnatPrefixForIPPoolOrDefer(pool *proto.IPAMPool, isAdd bo
 	return s.addDelSnatPrefixForIPPool(pool, isAdd)
 }
 
-// addDelSnatPrefixForIPPool configures IP Pool prefixes so that we don't source-NAT the packets going
-// to these addresses. All the IP Pools prefixes are configured that way so that pod <-> pod
-// communications are never source-nated in the cluster
-// Note(aloaugus) - I think the iptables dataplane behaves differently and uses the k8s level
-// pod CIDR for this rather than the individual pool prefixes
+// addDelSnatPrefixForIPPool configures pool prefixes excluded from outbound
+// SNAT so that traffic between pods retains its source address.
 func (s *Server) addDelSnatPrefixForIPPool(pool *proto.IPAMPool, isAdd bool) (err error) {
 	_, ipNet, err := net.ParseCIDR(pool.GetCidr())
 	if err != nil {

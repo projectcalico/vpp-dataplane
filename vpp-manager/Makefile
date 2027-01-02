@@ -23,6 +23,8 @@ MOCK_POD_IMAGE ?= calicovpp/vpp-test-pod-mock:latest
 
 VPP_REL_DEB_LIST = \
 	$(VPP_DIR)/build-root/debs/release/vpp_*.deb \
+	$(VPP_DIR)/build-root/debs/release/vpp-crypto-engines_*.deb \
+	$(VPP_DIR)/build-root/debs/release/vpp-drivers_*.deb \
 	$(VPP_DIR)/build-root/debs/release/vpp-plugin-core_*.deb \
 	$(VPP_DIR)/build-root/debs/release/vpp-plugin-dpdk_*.deb \
 	$(VPP_DIR)/build-root/debs/release/libvppinfra_*.deb \
@@ -38,6 +40,8 @@ VPP_REL_DEB_LIST = \
 
 VPP_DBG_DEB_LIST = \
 	$(VPP_DIR)/build-root/debs/debug/vpp_*.deb \
+	$(VPP_DIR)/build-root/debs/debug/vpp-crypto-engines_*.deb \
+	$(VPP_DIR)/build-root/debs/debug/vpp-drivers_*.deb \
 	$(VPP_DIR)/build-root/debs/debug/vpp-plugin-core_*.deb \
 	$(VPP_DIR)/build-root/debs/debug/vpp-plugin-dpdk_*.deb \
 	$(VPP_DIR)/build-root/debs/debug/libvppinfra_*.deb \
@@ -55,6 +59,7 @@ PATCHES = $(sort $(wildcard $(VPPLINK_DIR)/generated/patches/*.patch))
 PRIVATE_PLUGINS = $(sort $(shell find $(VPPLINK_DIR)/generated/private_plugins -type f))
 VPP_HASH = $(shell md5sum \
 	$(VPPLINK_DIR)/generated/vpp_clone_current.sh \
+	$(CURDIR)/images/ubuntu-build/build_script.sh \
 	${PATCHES} \
 	${PRIVATE_PLUGINS} \
 	<(echo '$(subst $(VPP_DIR),,$(VPP_REL_DEB_LIST))') \

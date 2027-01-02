@@ -57,6 +57,10 @@ func (pools *IPPoolsStub) Update(ctx context.Context, res *apiv3.IPPool, opts op
 	panic("not implemented")
 }
 
+func (pools *IPPoolsStub) UpdateStatus(ctx context.Context, res *apiv3.IPPool, opts options.SetOptions) (*apiv3.IPPool, error) {
+	panic("not implemented")
+}
+
 func (pools *IPPoolsStub) Delete(ctx context.Context, name string, opts options.DeleteOptions) (*apiv3.IPPool, error) {
 	panic("not implemented")
 }

@@ -383,9 +383,11 @@ func (p *SRv6Provider) setEndDT(typeDT int) (newLocalSid *types.SrLocalsid, err 
 
 func (p *SRv6Provider) getSidFromPool(poolName string) (newSidAddr ip_types.IP6Address, err error) {
 	ippool, err := p.Clientv3().IPPools().Get(context.Background(), poolName, options.GetOptions{})
-	if err != nil || ippool == nil {
-		p.log.Infof("SRv6Provider Error assigning ip LocalSid")
-		return newSidAddr, errors.Wrapf(err, "SRv6Provider Error getSidFromPool")
+	if err != nil {
+		return newSidAddr, errors.Wrapf(err, "get SRv6 local SID pool %s", poolName)
+	}
+	if ippool == nil {
+		return newSidAddr, errors.Errorf("Calico IPAM pool %s is missing", poolName)
 	}
 
 	poolIPNet := []cnet.IPNet{cnet.MustParseNetwork(ippool.Spec.CIDR)}
@@ -394,9 +396,11 @@ func (p *SRv6Provider) getSidFromPool(poolName string) (newSidAddr ip_types.IP6A
 		IPv6Pools:   poolIPNet,
 		IntendedUse: "Tunnel",
 	})
-	if err != nil || newSids == nil {
-		p.log.Infof("SRv6Provider Error assigning ip LocalSid")
-		return newSidAddr, errors.Wrapf(err, "SRv6Provider Error getSidFromPool")
+	if err != nil {
+		return newSidAddr, errors.Wrap(err, "allocate SRv6 local SID")
+	}
+	if newSids == nil || len(newSids.IPs) == 0 {
+		return newSidAddr, errors.New("Calico IPAM returned no IPv6 address for the SRv6 local SID")
 	}
 
 	newSidAddr = types.ToVppIP6Address(newSids.IPs[0].IP)

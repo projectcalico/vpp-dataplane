@@ -23,6 +23,8 @@ COPY artifacts/release/*.deb /tmp/vpp/
 RUN export VPP_INSTALL_SKIP_SYSCTL=1 && \
     dpkg -i /tmp/vpp/libvppinfra_*.deb \
 	    /tmp/vpp/vpp_*.deb \
+	    /tmp/vpp/vpp-crypto-engines_*.deb \
+	    /tmp/vpp/vpp-drivers_*.deb \
 	    /tmp/vpp/vpp-plugin-core_*.deb \
 	    /tmp/vpp/vpp-plugin-dpdk_*.deb \
 	    /tmp/vpp/vpp-dbg_*.deb \

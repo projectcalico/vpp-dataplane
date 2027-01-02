@@ -297,7 +297,7 @@ function calico_up_cni ()
   if [ x$DISABLE_KUBE_PROXY = xyes ]; then
     kubectl patch ds -n kube-system kube-proxy -p '{"spec":{"template":{"spec":{"nodeSelector":{"non-calico": "true"}}}}}'
   fi
-  if [ -t 1 ]; then
+  if [[ "${CALICOVPP_APPLY:-false}" == "true" || -t 1 ]]; then
 	kubectl apply -f ${TMP}/calico-vpp.yaml
   else
   	cat ${TMP}/calico-vpp.yaml

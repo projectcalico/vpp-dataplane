@@ -96,6 +96,7 @@ function test () {
 	if [ x$CODE = x0 ]; then
 	  green "$1 .... OK"
 	else
+	  TEST_FAILED=1
 	  red "$1 .... FAILED exit=$CODE"
 	fi
 	cat $LAST_TEST_LOGFILE >> $LOGFILE
@@ -106,6 +107,7 @@ function assert_test_output_contains_not () {
 	if [ x$PRESENT = x0 ]; then
 	  green "Assert OK (doesn't contain '$1')"
 	else
+	  TEST_FAILED=1
 	  red "Assert FAILED (contains '$1')"
 	fi
 }
@@ -113,6 +115,7 @@ function assert_test_output_contains_not () {
 function assert_test_output_contains () {
 	PRESENT=$(cat $LAST_TEST_LOGFILE | grep "${1}" | wc -l)
 	if [ x$PRESENT = x0 ]; then
+	  TEST_FAILED=1
 	  red "Assert FAILED (doesn't contain '$1')"
 	else
 	  green "Assert OK (contains '$1')"
@@ -150,6 +153,7 @@ function sshtest () {
 	if [ x$CODE = x0 ]; then
 	  green "$1 .... OK"
 	else
+	  TEST_FAILED=1
 	  red "$1 .... FAILED exit=$CODE"
 	fi
 	cat $LAST_TEST_LOGFILE >> $LOGFILE
@@ -163,6 +167,7 @@ function test_expect_fail () {
 	if [ x$CODE != x0 ]; then
 	  green "$1 .... OK (blocked as expected, exit=$CODE)"
 	else
+	  TEST_FAILED=1
 	  red "$1 .... FAILED (should have been blocked but succeeded)"
 	fi
 	cat $LAST_TEST_LOGFILE >> $LOGFILE
